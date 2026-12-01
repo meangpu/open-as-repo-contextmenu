@@ -398,8 +398,11 @@ function switchImOnEditorReturn(log) {
     if (server) server.kill();
     serverExe = exe;
     const start = Date.now();
-    const child = spawn(exe, ["--serve"], { stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
+    const child = spawn(exe, ["--serve"], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
     child.on("error", (err) => log.error(`im: ${exe} --serve failed: ${err.message}`));
+    // im-select prints one line per switch (the layout after it, any switch back it undid).
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (text) => text.split(/\r?\n/).filter(Boolean).forEach((l) => log.info(`im: --serve ${l}`)));
     child.on("exit", (code) => {
       if (server === child) server = null;
       // Exit code 2 within a second = an older im-select that has no --serve.
