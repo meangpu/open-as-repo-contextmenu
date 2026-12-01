@@ -1,6 +1,6 @@
 const vscode = require("vscode");
 const path = require("path");
-const { exec, execFile } = require("child_process");
+const { execFile } = require("child_process");
 
 // The built-in Git extension's API, or undefined if it is missing.
 async function getGitApi() {
@@ -386,8 +386,16 @@ function switchImOnEditorReturn(log) {
     const cmd = vim.get("switchIMCmd");
     const im = vim.get("defaultIM");
     if (!vim.get("enable") || !cmd || !im) return log.info("im: vim.autoSwitchInputMethod is off or incomplete");
-    const line = cmd.replace("{im}", im);
-    exec(line, (err) => (err ? log.error(`im: ${line} failed: ${err.message}`) : log.info(`im: ran ${line}`)));
+    // Start the program directly, not through a cmd.exe shell: the shell added up to ~0.5 s,
+    // long enough for the first Vim key to land while the layout was still Thai.
+    const m = cmd.match(/^"([^"]+)"\s*(.*)$/) || cmd.match(/^(\S+)\s*(.*)$/);
+    const args = m[2].split(/\s+/).filter(Boolean).map((a) => a.replace("{im}", im));
+    const start = Date.now();
+    execFile(m[1], args, (err) => {
+      const ms = Date.now() - start;
+      if (err) log.error(`im: ${m[1]} ${args.join(" ")} failed after ${ms} ms: ${err.message}`);
+      else log.info(`im: ran ${m[1]} ${args.join(" ")} in ${ms} ms`);
+    });
   });
 }
 
