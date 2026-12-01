@@ -1,6 +1,6 @@
 const vscode = require("vscode");
 const path = require("path");
-const { execFile } = require("child_process");
+const { exec, execFile } = require("child_process");
 
 // The built-in Git extension's API, or undefined if it is missing.
 async function getGitApi() {
@@ -369,9 +369,30 @@ async function applyStartupLayout() {
   await run("workbench.action.focusFirstEditorGroup");
 }
 
+// Back in a text editor from a webview tab (the Claude chat): switch the keyboard to Vim's
+// default input method. VSCodeVim switches only on insert -> normal; the editor is already
+// in normal mode, so a Thai layout typed in the chat stayed on and Vim keys typed nothing.
+// Uses VSCodeVim's own autoSwitchInputMethod settings, so the command path lives in one place.
+function switchImOnEditorReturn() {
+  let inEditor = vscode.window.activeTextEditor !== undefined;
+  return vscode.window.onDidChangeActiveTextEditor((editor) => {
+    const back = editor !== undefined && !inEditor;
+    inEditor = editor !== undefined;
+    if (!back) return;
+    const vim = vscode.workspace.getConfiguration("vim.autoSwitchInputMethod");
+    const cmd = vim.get("switchIMCmd");
+    const im = vim.get("defaultIM");
+    if (!vim.get("enable") || !cmd || !im) return;
+    exec(cmd.replace("{im}", im), (err) => {
+      if (err) console.error("input method switch:", err.message);
+    });
+  });
+}
+
 function activate(context) {
   applyStartupLayout().catch((err) => console.error("startup layout:", err));
   context.subscriptions.push(
+    switchImOnEditorReturn(),
     vscode.commands.registerCommand("openAsGitRepo.run", async (arg) => {
       try {
         await openAsGitRepo(arg);
