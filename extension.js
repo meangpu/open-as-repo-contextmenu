@@ -1,6 +1,6 @@
 const vscode = require("vscode");
 const path = require("path");
-const { execFile } = require("child_process");
+const { execFile, spawn } = require("child_process");
 
 // The built-in Git extension's API, or undefined if it is missing.
 async function getGitApi() {
@@ -375,28 +375,68 @@ async function applyStartupLayout() {
 // Uses VSCodeVim's own autoSwitchInputMethod settings, so the command path lives in one place.
 // Each step logs to the "Open As Git Repo" output channel, to see why a switch did not happen.
 function switchImOnEditorReturn(log) {
+  // Each run of im-select costs 300-500 ms of .NET start time, long enough for the first Vim key
+  // to land in Thai. So one `im-select --serve` stays running and gets "<id>\n" per switch.
+  // An im-select without --serve exits at once; then fall back to one run per switch.
+  let server = null;
+  let serverExe = "";
+  let noServe = false;
+
+  function readConfig() {
+    const vim = vscode.workspace.getConfiguration("vim.autoSwitchInputMethod");
+    const cmd = vim.get("switchIMCmd");
+    const im = vim.get("defaultIM");
+    if (!vim.get("enable") || !cmd || !im) return null;
+    // Start the program directly, not through a cmd.exe shell (the shell added up to ~0.5 s).
+    const m = cmd.match(/^"([^"]+)"\s*(.*)$/) || cmd.match(/^(\S+)\s*(.*)$/);
+    return { exe: m[1], args: m[2].split(/\s+/).filter(Boolean).map((a) => a.replace("{im}", im)), im };
+  }
+
+  function ensureServer(exe) {
+    if (noServe) return null;
+    if (server && serverExe === exe) return server;
+    if (server) server.kill();
+    serverExe = exe;
+    const start = Date.now();
+    const child = spawn(exe, ["--serve"], { stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
+    child.on("error", (err) => log.error(`im: ${exe} --serve failed: ${err.message}`));
+    child.on("exit", (code) => {
+      if (server === child) server = null;
+      // Exit code 2 within a second = an older im-select that has no --serve.
+      if (code === 2 && Date.now() - start < 1000) noServe = true;
+      log.info(`im: ${exe} --serve exited (code ${code})${noServe ? ", using one run per switch" : ""}`);
+    });
+    child.stdin.on("error", () => {});
+    server = child;
+    log.info(`im: started ${exe} --serve`);
+    return child;
+  }
+
+  const first = readConfig();
+  if (first) ensureServer(first.exe);
+
   let inEditor = vscode.window.activeTextEditor !== undefined;
-  return vscode.window.onDidChangeActiveTextEditor((editor) => {
+  const listener = vscode.window.onDidChangeActiveTextEditor((editor) => {
     const back = editor !== undefined && !inEditor;
     const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
     log.info(`im: active editor ${editor ? "text" : "none"}, tab "${tab ? tab.label : "-"}", back=${back}`);
     inEditor = editor !== undefined;
     if (!back) return;
-    const vim = vscode.workspace.getConfiguration("vim.autoSwitchInputMethod");
-    const cmd = vim.get("switchIMCmd");
-    const im = vim.get("defaultIM");
-    if (!vim.get("enable") || !cmd || !im) return log.info("im: vim.autoSwitchInputMethod is off or incomplete");
-    // Start the program directly, not through a cmd.exe shell: the shell added up to ~0.5 s,
-    // long enough for the first Vim key to land while the layout was still Thai.
-    const m = cmd.match(/^"([^"]+)"\s*(.*)$/) || cmd.match(/^(\S+)\s*(.*)$/);
-    const args = m[2].split(/\s+/).filter(Boolean).map((a) => a.replace("{im}", im));
+    const cfg = readConfig();
+    if (!cfg) return log.info("im: vim.autoSwitchInputMethod is off or incomplete");
+    const child = ensureServer(cfg.exe);
+    if (child) {
+      child.stdin.write(`${cfg.im}\n`);
+      return log.info(`im: sent ${cfg.im} to --serve`);
+    }
     const start = Date.now();
-    execFile(m[1], args, (err) => {
+    execFile(cfg.exe, cfg.args, (err) => {
       const ms = Date.now() - start;
-      if (err) log.error(`im: ${m[1]} ${args.join(" ")} failed after ${ms} ms: ${err.message}`);
-      else log.info(`im: ran ${m[1]} ${args.join(" ")} in ${ms} ms`);
+      if (err) log.error(`im: ${cfg.exe} ${cfg.args.join(" ")} failed after ${ms} ms: ${err.message}`);
+      else log.info(`im: ran ${cfg.exe} ${cfg.args.join(" ")} in ${ms} ms`);
     });
   });
+  return { dispose: () => { listener.dispose(); if (server) server.kill(); } };
 }
 
 function activate(context) {
