@@ -418,13 +418,13 @@ function switchImOnEditorReturn(log) {
   const first = readConfig();
   if (first) ensureServer(first.exe);
 
-  let inEditor = vscode.window.activeTextEditor !== undefined;
+  // Switch on every event that lands in a text editor. Do not wait for a "none" event first:
+  // with the Claude chat in a second editor group, entering the chat fired no "none" event,
+  // so a return looked like editor -> editor and was skipped.
   const listener = vscode.window.onDidChangeActiveTextEditor((editor) => {
-    const back = editor !== undefined && !inEditor;
     const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
-    log.info(`im: active editor ${editor ? "text" : "none"}, tab "${tab ? tab.label : "-"}", back=${back}`);
-    inEditor = editor !== undefined;
-    if (!back) return;
+    log.info(`im: active editor ${editor ? "text" : "none"}, tab "${tab ? tab.label : "-"}"`);
+    if (!editor) return;
     const cfg = readConfig();
     if (!cfg) return log.info("im: vim.autoSwitchInputMethod is off or incomplete");
     const child = ensureServer(cfg.exe);
