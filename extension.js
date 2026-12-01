@@ -373,26 +373,30 @@ async function applyStartupLayout() {
 // default input method. VSCodeVim switches only on insert -> normal; the editor is already
 // in normal mode, so a Thai layout typed in the chat stayed on and Vim keys typed nothing.
 // Uses VSCodeVim's own autoSwitchInputMethod settings, so the command path lives in one place.
-function switchImOnEditorReturn() {
+// Each step logs to the "Open As Git Repo" output channel, to see why a switch did not happen.
+function switchImOnEditorReturn(log) {
   let inEditor = vscode.window.activeTextEditor !== undefined;
   return vscode.window.onDidChangeActiveTextEditor((editor) => {
     const back = editor !== undefined && !inEditor;
+    const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+    log.info(`im: active editor ${editor ? "text" : "none"}, tab "${tab ? tab.label : "-"}", back=${back}`);
     inEditor = editor !== undefined;
     if (!back) return;
     const vim = vscode.workspace.getConfiguration("vim.autoSwitchInputMethod");
     const cmd = vim.get("switchIMCmd");
     const im = vim.get("defaultIM");
-    if (!vim.get("enable") || !cmd || !im) return;
-    exec(cmd.replace("{im}", im), (err) => {
-      if (err) console.error("input method switch:", err.message);
-    });
+    if (!vim.get("enable") || !cmd || !im) return log.info("im: vim.autoSwitchInputMethod is off or incomplete");
+    const line = cmd.replace("{im}", im);
+    exec(line, (err) => (err ? log.error(`im: ${line} failed: ${err.message}`) : log.info(`im: ran ${line}`)));
   });
 }
 
 function activate(context) {
   applyStartupLayout().catch((err) => console.error("startup layout:", err));
+  const log = vscode.window.createOutputChannel("Open As Git Repo", { log: true });
   context.subscriptions.push(
-    switchImOnEditorReturn(),
+    log,
+    switchImOnEditorReturn(log),
     vscode.commands.registerCommand("openAsGitRepo.run", async (arg) => {
       try {
         await openAsGitRepo(arg);
