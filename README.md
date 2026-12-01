@@ -21,6 +21,11 @@ before packaging. The palette command still works without them.
 diff, in its own locked window (other files never open there). Run it again and
 the old diff window closes and a fresh one opens, so there is only ever one.
 
+`openAsGitRepo.startupLayout` (off by default): when a window opens, it closes
+the secondary side bar (where Claude Code's side view lives), opens Claude Code
+as a tab in the second editor group if no Claude tab exists, closes empty extra
+groups, shows Explorer in the primary side bar, and focuses the first group.
+
 ### note for myself
 
 install this first

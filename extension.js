@@ -335,7 +335,42 @@ function maximizeForegroundWindow() {
   execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { windowsHide: true }, () => {});
 }
 
+// Opt-in (openAsGitRepo.startupLayout): a window can open with Claude Code's
+// side view in the secondary side bar and stray empty editor groups. Rebuild the
+// owner's layout instead: code in group 1, Claude Code as an editor tab in group
+// 2, secondary side bar closed, Explorer shown in the primary side bar. Works
+// whichever side the primary side bar sits on (the owner's is on the right).
+// Runs on every window open; it only opens a Claude tab when none exists.
+async function applyStartupLayout() {
+  if (!vscode.workspace.getConfiguration("openAsGitRepo").get("startupLayout")) return;
+  const tabGroups = vscode.window.tabGroups;
+  const isClaude = (tab) =>
+    tab?.input instanceof vscode.TabInputWebview && tab.input.viewType.includes("claudeVSCodePanel");
+  const claudeOpen = () => tabGroups.all.some((g) => g.tabs.some(isClaude));
+  const run = (id) => vscode.commands.executeCommand(id);
+
+  await run("workbench.action.closeAuxiliaryBar");
+  if (!claudeOpen()) {
+    await run("workbench.action.focusFirstEditorGroup");
+    await run("claude-vscode.editor.openLast");
+    for (let i = 0; i < 100 && !claudeOpen(); i++) await new Promise((r) => setTimeout(r, 50));
+  }
+  // Empty groups past the first push Claude into a third column; drop them.
+  const empty = tabGroups.all.slice(1).filter((g) => g.tabs.length === 0);
+  if (empty.length) await tabGroups.close(empty).catch(() => {});
+  // Claude opened inside the code group: move it to its own second group.
+  const first = tabGroups.all[0];
+  if (first && isClaude(first.activeTab) && first === tabGroups.activeTabGroup) {
+    await run("workbench.action.moveEditorToSecondGroup");
+  }
+  await run("workbench.view.explorer");
+  // Claude Code can reopen its side view while it starts; close it once more.
+  await run("workbench.action.closeAuxiliaryBar");
+  await run("workbench.action.focusFirstEditorGroup");
+}
+
 function activate(context) {
+  applyStartupLayout().catch((err) => console.error("startup layout:", err));
   context.subscriptions.push(
     vscode.commands.registerCommand("openAsGitRepo.run", async (arg) => {
       try {

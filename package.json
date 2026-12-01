@@ -13,6 +13,9 @@
     "url": "https://github.com/meangpu/open-as-repo-contextmenu"
   },
   "main": "./extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "enabledApiProposals": [
     "contribSourceControlHistoryItemMenu"
   ],
@@ -21,6 +24,16 @@
     "install-local": "node -e \"require('child_process').execSync('code --install-extension open-as-git-repo-' + require('./package.json').version + '.vsix --force', { stdio: 'inherit' })\""
   },
   "contributes": {
+    "configuration": {
+      "title": "Open As Git Repository",
+      "properties": {
+        "openAsGitRepo.startupLayout": {
+          "type": "boolean",
+          "default": false,
+          "description": "When a window opens, set the layout: code in the first editor group, Claude Code as a tab in the second (opened only if missing), empty extra groups closed, secondary side bar closed, Explorer shown in the primary side bar."
+        }
+      }
+    },
     "commands": [
       {
         "command": "openAsGitRepo.run",
