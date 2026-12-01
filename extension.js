@@ -1,5 +1,6 @@
 const vscode = require("vscode");
 const path = require("path");
+const { execFile } = require("child_process");
 
 // The built-in Git extension's API, or undefined if it is missing.
 async function getGitApi() {
@@ -210,6 +211,130 @@ async function openAsGitRepo(arg) {
   }
 }
 
+// The repo a command applies to: the Source Control the graph passed, else the
+// only open repo, else ask.
+async function pickRepository(api, sourceControl) {
+  if (sourceControl?.rootUri) return api.getRepository(sourceControl.rootUri);
+  if (api.repositories.length <= 1) return api.repositories[0];
+  const picked = await vscode.window.showQuickPick(
+    api.repositories.map((repo) => ({
+      label: path.basename(repo.rootUri.fsPath),
+      description: repo.rootUri.fsPath,
+      repo,
+    })),
+    { placeHolder: "Repository to open a commit from" },
+  );
+  return picked?.repo;
+}
+
+async function pickCommit(repo) {
+  const commits = await repo.log({ maxEntries: 50 });
+  const picked = await vscode.window.showQuickPick(
+    commits.map((c) => ({ label: c.hash.slice(0, 7), description: c.message.split("\n")[0], hash: c.hash })),
+    { placeHolder: "Commit to open in a worktree", matchOnDescription: true },
+  );
+  return picked?.hash;
+}
+
+function runGit(args, cwd) {
+  return new Promise((resolve, reject) => {
+    execFile("git", args, { cwd }, (err, stdout, stderr) =>
+      err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout),
+    );
+  });
+}
+
+// Graph right-click passes (sourceControl, historyItem); the palette passes nothing.
+// `git gwta <hash>` (Git-aliases/Install-GitAliases.ps1 in backup-program-setting)
+// makes a detached worktree at ../<project>-<hash>; this opens it as a repo.
+async function openInWorktree(sourceControl, historyItem) {
+  const api = await getGitApi();
+  if (!api) return;
+
+  const repo = await pickRepository(api, sourceControl);
+  if (!repo) {
+    vscode.window.showErrorMessage("No git repository is open.");
+    return;
+  }
+  const fullHash = historyItem?.id ?? (await pickCommit(repo));
+  if (!fullHash) return;
+
+  // Short hash, so the folder matches what `git gwtr <hash>` expects when typed by hand.
+  const hash = fullHash.slice(0, 7);
+  const root = repo.rootUri.fsPath;
+  const target = path.join(root, "..", `${path.basename(root)}-${hash}`);
+
+  if (!isFolder(await statOrUndefined(vscode.Uri.file(target)))) {
+    if (!(await runGit(["config", "--get", "alias.gwta"], root).catch(() => ""))) {
+      vscode.window.showErrorMessage(
+        "git alias gwta is missing: run Git-aliases/Install-GitAliases.ps1 from backup-program-setting.",
+      );
+      return;
+    }
+    await runGit(["gwta", hash], root);
+  }
+
+  await vscode.commands.executeCommand("git.openRepository", target);
+  vscode.window.showInformationMessage(`Opened worktree: ${target}`);
+}
+
+// One maximized floating window for the working-tree diff, so the main window's
+// layout is never touched. Every call closes any open diff tab first (its window
+// closes with it), so there is only ever one. Reusing the old window does not
+// work: git.viewChanges and "workbench.editor.revealIfOpen" do not look into
+// another window, so the diff landed in the main window's active group instead.
+// An empty window is opened first and the diff opens inside it (no tab is
+// moved, so the wrong editor can never move), then the group is locked so other
+// files never open in it.
+//
+// Maximizing: "New Empty Editor Window" always opens a small window and VS Code
+// has no maximize command. Tried and dropped: _workbench.open with group -3
+// (AUX_WINDOW_GROUP) and options.auxiliary.mode 0, which should start the
+// window maximized, drew a blank, unpainted window (VS Code 1.10x, Windows).
+// So Windows is asked directly, as soon as the new window has focus, while the
+// diff loads.
+async function showChangesWindow() {
+  // The tab label carries a count, e.g. "Git: Changes (1 file)".
+  const isChanges = (tab) => /^Git: Changes\b/.test(tab?.label ?? "");
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 50));
+  const groups = vscode.window.tabGroups.all;
+
+  const api = await getGitApi();
+  if (api && !api.repositories.some((r) => r.state.workingTreeChanges.length)) {
+    vscode.window.showInformationMessage("No working-tree changes.");
+    return;
+  }
+
+  const stray = groups.flatMap((g) => g.tabs.filter(isChanges));
+  if (stray.length) await vscode.window.tabGroups.close(stray).catch(() => {});
+
+  const before = new Set(vscode.window.tabGroups.all);
+  await vscode.commands.executeCommand("workbench.action.newEmptyEditorWindow");
+  for (let i = 0; i < 40 && before.has(vscode.window.tabGroups.activeTabGroup); i++) await wait();
+  const group = vscode.window.tabGroups.activeTabGroup;
+  if (before.has(group)) {
+    vscode.window.showErrorMessage("The new window did not get focus; nothing was opened.");
+    return;
+  }
+  maximizeForegroundWindow();
+
+  await vscode.commands.executeCommand("git.viewChanges");
+  // Lock only once the diff is in, or a locked group would refuse it (the repo
+  // picker can delay it when several repositories are open).
+  for (let i = 0; i < 600 && !group.tabs.some(isChanges); i++) await wait();
+  if (!group.tabs.some(isChanges)) return;
+  await vscode.commands.executeCommand("workbench.action.lockEditorGroup");
+}
+
+// Maximize (not full screen: the taskbar stays) the window that has focus.
+// ShowWindow 3 = SW_MAXIMIZE. Runs in the background; Windows only.
+function maximizeForegroundWindow() {
+  if (process.platform !== "win32") return;
+  const script =
+    'Add-Type -Name W -Namespace U -MemberDefinition \'[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int c);\'; [U.W]::ShowWindow([U.W]::GetForegroundWindow(), 3) | Out-Null';
+  execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { windowsHide: true }, () => {});
+}
+
 function activate(context) {
   context.subscriptions.push(
     vscode.commands.registerCommand("openAsGitRepo.run", async (arg) => {
@@ -224,6 +349,20 @@ function activate(context) {
         await openOnGitHub(arg);
       } catch (err) {
         vscode.window.showErrorMessage(`Open on GitHub failed: ${err.message}`);
+      }
+    }),
+    vscode.commands.registerCommand("openInWorktree.run", async (sourceControl, historyItem) => {
+      try {
+        await openInWorktree(sourceControl, historyItem);
+      } catch (err) {
+        vscode.window.showErrorMessage(`Open in worktree failed: ${err.message}`);
+      }
+    }),
+    vscode.commands.registerCommand("showChangesWindow.run", async () => {
+      try {
+        await showChangesWindow();
+      } catch (err) {
+        vscode.window.showErrorMessage(`Show changes window failed: ${err.message}`);
       }
     }),
   );

@@ -2,6 +2,25 @@
 
 make it easy to do open file as repo by right click
 
+Right-click a commit in the Source Control graph > `Open Commit in Worktree`
+(or `Git: Open Commit in Worktree` from the command palette, which lists the
+last 50 commits). It runs `git gwta <hash>` (the alias from
+backup-program-setting's `Git-aliases/Install-GitAliases.ps1`), which makes a
+detached worktree at `../<project>-<hash>`, then opens it as a repository.
+`git gwtr <hash>` removes it.
+
+The graph menu is a VS Code proposed API (`contribSourceControlHistoryItemMenu`
+in `package.json`), so it only shows when `~/.vscode/argv.json` has
+`"enable-proposed-api": ["meangpu.open-as-git-repo"]` (backup-program-setting's
+`Restore-Symlinks.ps1` adds it) and VS Code was fully restarted. The
+Marketplace may refuse a `.vsix` that lists a proposed API: if an upload
+fails, remove `enabledApiProposals` and the `scm/historyItem/context` menu
+before packaging. The palette command still works without them.
+
+`Git: Show Changes Window` opens every working-tree change in one multi-file
+diff, in its own locked window (other files never open there). Run it again and
+the old diff window closes and a fresh one opens, so there is only ever one.
+
 ### note for myself
 
 install this first

@@ -13,6 +13,9 @@
     "url": "https://github.com/meangpu/open-as-repo-contextmenu"
   },
   "main": "./extension.js",
+  "enabledApiProposals": [
+    "contribSourceControlHistoryItemMenu"
+  ],
   "scripts": {
     "release": "node -e \"require('fs').readdirSync('.').filter(f => f.endsWith('.vsix')).forEach(f => require('fs').unlinkSync(f))\" && vsce package patch && npm run install-local",
     "install-local": "node -e \"require('child_process').execSync('code --install-extension open-as-git-repo-' + require('./package.json').version + '.vsix --force', { stdio: 'inherit' })\""
@@ -26,6 +29,16 @@
       {
         "command": "openOnGitHub.run",
         "title": "Open on GitHub"
+      },
+      {
+        "command": "openInWorktree.run",
+        "title": "Open Commit in Worktree",
+        "category": "Git"
+      },
+      {
+        "command": "showChangesWindow.run",
+        "title": "Show Changes Window",
+        "category": "Git"
       }
     ],
     "menus": {
@@ -38,6 +51,13 @@
         {
           "command": "openOnGitHub.run",
           "group": "navigation@2"
+        }
+      ],
+      "scm/historyItem/context": [
+        {
+          "command": "openInWorktree.run",
+          "when": "scmProvider == git && !listMultiSelection",
+          "group": "1_checkout@9"
         }
       ],
       "scm/resourceState/context": [
