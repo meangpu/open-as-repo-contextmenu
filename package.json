@@ -2,7 +2,7 @@
   "name": "open-as-git-repo",
   "displayName": "Open As Git Repository",
   "description": "Right-click a folder in Explorer to open it as a Git repository",
-  "version": "0.0.17",
+  "version": "0.0.18",
   "publisher": "meangpu",
   "icon": "icon/icon.png",
   "engines": {
@@ -55,6 +55,11 @@
       {
         "command": "showChangesWindow.run",
         "title": "Show Changes Window",
+        "category": "Git"
+      },
+      {
+        "command": "showCommitsWindow.run",
+        "title": "Show Commits Window",
         "category": "Git"
       }
     ],
