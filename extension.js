@@ -294,16 +294,73 @@ async function openInWorktree(sourceControl, historyItem) {
 // So Windows is asked directly, as soon as the new window has focus, while the
 // diff loads.
 async function showChangesWindow() {
-  // The tab label carries a count, e.g. "Git: Changes (1 file)".
-  const isChanges = (tab) => /^Git: Changes\b/.test(tab?.label ?? "");
-  const wait = () => new Promise((resolve) => setTimeout(resolve, 50));
-  const groups = vscode.window.tabGroups.all;
-
   const api = await getGitApi();
+  // Nothing uncommitted (the AI already committed): review commits instead.
   if (api && !api.repositories.some((r) => r.state.workingTreeChanges.length)) {
-    vscode.window.showInformationMessage("No working-tree changes.");
+    return showCommitsWindow(api);
+  }
+  await openInDiffWindow(() => vscode.commands.executeCommand("git.viewChanges"));
+}
+
+// Review committed work: pick a commit, see everything from just before it up to
+// HEAD in the same diff window. The list is --first-parent, so a task the AI
+// merged in shows as one row (its merge commit), not as its inner commits.
+async function showCommitsWindow(api) {
+  api = api ?? (await getGitApi());
+  if (!api) return;
+  const active = vscode.window.activeTextEditor?.document.uri;
+  const repo = (active && api.getRepository(active)) ?? (await pickRepository(api));
+  if (!repo) {
+    vscode.window.showErrorMessage("No git repository is open.");
     return;
   }
+  const root = repo.rootUri.fsPath;
+
+  const log = await runGit(["log", "--first-parent", "-50", "--format=%H%x00%P%x00%ar%x00%s"], root);
+  const commits = log.split("\n").filter(Boolean).map((line) => {
+    const [hash, parents, ago, subject] = line.split("\0");
+    return { hash, parent: parents.split(" ")[0], ago, subject };
+  });
+  if (!commits.length) {
+    vscode.window.showInformationMessage("No commits yet.");
+    return;
+  }
+  const picked = await vscode.window.showQuickPick(
+    commits.map((c, i) => ({
+      label: `${c.hash.slice(0, 7)}  ${c.subject}`,
+      description: i ? `${c.ago}, with ${i} newer` : c.ago,
+      commit: c,
+    })),
+    { placeHolder: "Review from this commit up to HEAD", matchOnDescription: true },
+  );
+  if (!picked) return;
+  const base = picked.commit.parent;
+  if (!base) {
+    vscode.window.showInformationMessage("That is the repository's first commit; pick a newer one.");
+    return;
+  }
+  const head = commits[0].hash;
+
+  // Status values from the Git API (git.d.ts): 1 = added, 3 = renamed, 6 = deleted.
+  const changes = await repo.diffBetween(base, head);
+  if (!changes.length) {
+    vscode.window.showInformationMessage("Those commits change no files.");
+    return;
+  }
+  const resources = changes.map((c) => [
+    c.uri,
+    c.status === 1 ? undefined : api.toGitUri(c.status === 3 ? c.originalUri : c.uri, base),
+    c.status === 6 ? undefined : api.toGitUri(c.uri, head),
+  ]);
+  const title = `Git: Commits ${base.slice(0, 7)}..${head.slice(0, 7)}`;
+  await openInDiffWindow(() => vscode.commands.executeCommand("vscode.changes", title, resources));
+}
+
+async function openInDiffWindow(openDiff) {
+  // The tab label carries a count, e.g. "Git: Changes (1 file)".
+  const isChanges = (tab) => /^Git: (Changes|Commits)\b/.test(tab?.label ?? "");
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 50));
+  const groups = vscode.window.tabGroups.all;
 
   const stray = groups.flatMap((g) => g.tabs.filter(isChanges));
   if (stray.length) await vscode.window.tabGroups.close(stray).catch(() => {});
@@ -318,7 +375,7 @@ async function showChangesWindow() {
   }
   maximizeForegroundWindow();
 
-  await vscode.commands.executeCommand("git.viewChanges");
+  await openDiff();
   // Lock only once the diff is in, or a locked group would refuse it (the repo
   // picker can delay it when several repositories are open).
   for (let i = 0; i < 600 && !group.tabs.some(isChanges); i++) await wait();
@@ -484,6 +541,13 @@ function activate(context) {
         await showChangesWindow();
       } catch (err) {
         vscode.window.showErrorMessage(`Show changes window failed: ${err.message}`);
+      }
+    }),
+    vscode.commands.registerCommand("showCommitsWindow.run", async () => {
+      try {
+        await showCommitsWindow();
+      } catch (err) {
+        vscode.window.showErrorMessage(`Show commits window failed: ${err.message}`);
       }
     }),
   );
