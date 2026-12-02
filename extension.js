@@ -325,15 +325,23 @@ async function showCommitsWindow(api) {
     vscode.window.showInformationMessage("No commits yet.");
     return;
   }
-  const picked = await vscode.window.showQuickPick(
-    commits.map((c, i) => ({
-      label: `${c.hash.slice(0, 7)}  ${c.subject}`,
-      description: i ? `${c.ago}, with ${i} newer` : c.ago,
-      commit: c,
-    })),
-    { placeHolder: "Review from this commit up to HEAD", matchOnDescription: true },
-  );
+  const items = commits.map((c, i) => ({
+    label: `${c.hash.slice(0, 7)}  ${c.subject}`,
+    description: i ? `${c.ago}, with ${i} newer` : c.ago,
+    commit: c,
+  }));
+  // One key for both reviews: uncommitted work, when there is any, is the top row.
+  const dirty = repo.state.workingTreeChanges.length;
+  if (dirty) items.unshift({ label: "Uncommitted changes", description: `${dirty} files` });
+  const picked = await vscode.window.showQuickPick(items, {
+    placeHolder: "Review from this commit up to HEAD",
+    matchOnDescription: true,
+  });
   if (!picked) return;
+  if (!picked.commit) {
+    await openInDiffWindow(() => vscode.commands.executeCommand("git.viewChanges"));
+    return;
+  }
   const base = picked.commit.parent;
   if (!base) {
     vscode.window.showInformationMessage("That is the repository's first commit; pick a newer one.");

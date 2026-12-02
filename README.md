@@ -24,7 +24,9 @@ With nothing uncommitted, it runs `Git: Show Commits Window` instead.
 
 `Git: Show Commits Window` reviews work that is already committed (and pushed).
 Pick a commit from the first-parent log (a merged task is one row) and the same
-diff window shows every change from just before that commit up to HEAD.
+diff window shows every change from just before that commit up to HEAD. When
+there are uncommitted changes, the top row is "Uncommitted changes", so one key
+covers both reviews.
 
 `openAsGitRepo.startupLayout` (off by default): when a window opens, it closes
 the secondary side bar (where Claude Code's side view lives), opens Claude Code
