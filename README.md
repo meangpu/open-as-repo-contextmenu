@@ -33,6 +33,18 @@ the secondary side bar (where Claude Code's side view lives), opens Claude Code
 as a tab in the second editor group if no Claude tab exists, closes empty extra
 groups, shows Explorer in the primary side bar, and focuses the first group.
 
+Browser link: a script or AI agent can open a local page in VS Code's built-in
+browser tab, for example a dev server or the me-agent-view live mirror of an
+agent's browser:
+
+```sh
+code --open-url "vscode://meangpu.open-as-git-repo/browser?url=http://127.0.0.1:9300/"
+```
+
+Any website can fire a `vscode://` link, so only `http(s)` pages on
+`127.0.0.1`, `localhost` or `[::1]` open; anything else shows a warning
+(`browserLink.js`, checked by `npm test`).
+
 ### note for myself
 
 install this first
