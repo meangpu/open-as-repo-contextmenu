@@ -1,6 +1,7 @@
 const vscode = require("vscode");
 const path = require("path");
 const { execFile, spawn } = require("child_process");
+const { registerBrowserLink } = require("./browserLink");
 
 // The built-in Git extension's API, or undefined if it is missing.
 async function getGitApi() {
@@ -523,6 +524,7 @@ function activate(context) {
   context.subscriptions.push(
     log,
     switchImOnEditorReturn(log),
+    registerBrowserLink(vscode),
     vscode.commands.registerCommand("openAsGitRepo.run", async (arg) => {
       try {
         await openAsGitRepo(arg);
