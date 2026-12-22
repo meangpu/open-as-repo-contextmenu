@@ -406,7 +406,8 @@ function maximizeForegroundWindow() {
 // owner's layout instead: code in group 1, Claude Code as an editor tab in group
 // 2, secondary side bar closed, Explorer shown in the primary side bar. Works
 // whichever side the primary side bar sits on (the owner's is on the right).
-// Runs on every window open; it only opens a Claude tab when none exists.
+// Runs on every window open; it only opens a Claude tab, shows Explorer and moves
+// focus when no Claude tab exists.
 async function applyStartupLayout() {
   if (!vscode.workspace.getConfiguration("openAsGitRepo").get("startupLayout")) return;
   const tabGroups = vscode.window.tabGroups;
@@ -416,7 +417,11 @@ async function applyStartupLayout() {
   const run = (id) => vscode.commands.executeCommand(id);
 
   await run("workbench.action.closeAuxiliaryBar");
-  if (!claudeOpen()) {
+  // Only a Claude tab opened here moves focus, so only then hand it back to the
+  // code. A restored Claude tab may already hold the owner's typing: this runs at
+  // onStartupFinished, about 3 s after the chat accepts keys.
+  const opened = !claudeOpen();
+  if (opened) {
     await run("workbench.action.focusFirstEditorGroup");
     await run("claude-vscode.editor.openLast");
     for (let i = 0; i < 100 && !claudeOpen(); i++) await new Promise((r) => setTimeout(r, 50));
@@ -429,10 +434,10 @@ async function applyStartupLayout() {
   if (first && isClaude(first.activeTab) && first === tabGroups.activeTabGroup) {
     await run("workbench.action.moveEditorToSecondGroup");
   }
-  await run("workbench.view.explorer");
+  if (opened) await run("workbench.view.explorer");
   // Claude Code can reopen its side view while it starts; close it once more.
   await run("workbench.action.closeAuxiliaryBar");
-  await run("workbench.action.focusFirstEditorGroup");
+  if (opened) await run("workbench.action.focusFirstEditorGroup");
 }
 
 // Back in a text editor from a webview tab (the Claude chat): switch the keyboard to Vim's
