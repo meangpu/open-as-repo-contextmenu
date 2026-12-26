@@ -51,11 +51,11 @@ function panelHtml(url) {
 
 const panels = new Map(); // page address -> its open tab, so a second link shows that tab instead of adding one
 
-function openPanel(vscode, url) {
+function openPanel(vscode, url, viewColumn = vscode.ViewColumn.One) {
   const open = panels.get(url);
   if (open) return open.reveal(undefined, true);
-  // First group, where the browser tab goes too; the chat keeps the focus.
-  const column = { viewColumn: vscode.ViewColumn.One, preserveFocus: true };
+  // Alone it goes to the first group, where the browser tab goes too; the chat keeps the focus.
+  const column = { viewColumn, preserveFocus: true };
   const panel = vscode.window.createWebviewPanel("openAsGitRepo.page", "agent view", column, {
     enableScripts: true,
     retainContextWhenHidden: true,
@@ -65,9 +65,79 @@ function openPanel(vscode, url) {
   panel.webview.html = panelHtml(url);
 }
 
+// "/split?pages=<base64url of {"top","bottom"}>": two local pages in one fixed place, whatever was open before.
+function parseSplitQuery(query) {
+  let pages;
+  try {
+    pages = JSON.parse(Buffer.from(query.replace(/^pages=/, ""), "base64url").toString("utf8"));
+  } catch {
+    return { error: "not a pair of pages" };
+  }
+  const [top, bottom] = [pages?.top, pages?.bottom].map((url) => parseBrowserQuery(`url=${url}`));
+  return top.error || bottom.error ? { error: top.error || bottom.error } : { top: top.url, bottom: bottom.url };
+}
+
+const leaves = (groups) => groups.flatMap((g) => (g.groups?.length ? leaves(g.groups) : [{}]));
+
+const total = (groups) => groups.reduce((sum, g) => sum + g.size, 0);
+const evenSizes = (groups) => groups.map((g) => ({ ...g, size: total(groups) / groups.length }));
+
+// VS Code's editor layout is columns of rows (orientation 0), or plain rows when there is only one column (1).
+const isRows = (l) => l.orientation === 1 && l.groups.length >= 2 && !l.groups.some((g) => g.groups?.length);
+const isSplit = (l) => isRows(l) || (l.orientation === 0 && l.groups[0]?.groups?.length >= 2);
+
+// The left column takes half the width, its rows share the height; columns to the right keep their proportions.
+function evenLayout({ orientation, groups }) {
+  if (orientation === 1) return { orientation, groups: evenSizes(groups) };
+  const [left, ...right] = groups;
+  const half = total(groups) / 2;
+  const rest = right.map((g) => ({ ...g, size: (g.size / total(right)) * half }));
+  return { orientation, groups: [{ ...left, groups: evenSizes(left.groups), size: half }, ...rest] };
+}
+
+const FOCUS = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth"];
+let topTab = null; // the owner's page opened by the last split, so running it again does not reload it
+
+// Left column: the owner's own page on top, the shared one below. The chat's column and its focus stay as they were.
+async function openSplit(vscode, { top, bottom }) {
+  const { tabGroups } = vscode.window;
+  const run = (id, ...args) => vscode.commands.executeCommand(id, ...args);
+  const layoutNow = () => run("vscode.getEditorLayout");
+  const isClaude = (tab) => Boolean(tab.input?.viewType?.includes("claudeVSCodePanel"));
+  const before = tabGroups.activeTabGroup.activeTab;
+
+  if (!isSplit(await layoutNow()) || panels.get(bottom)?.viewColumn !== 2) {
+    panels.get(bottom)?.dispose();
+    await new Promise((r) => setTimeout(r, 200)); // its empty group closes by itself
+    const layout = await layoutNow();
+    if (layout.orientation === 1 && !isRows(layout)) await run("vscode.setEditorLayout", { orientation: 0, groups: leaves(layout.groups) });
+    await run("workbench.action.focusFirstEditorGroup");
+    if (tabGroups.all[0].tabs.some(isClaude)) await run("workbench.action.newGroupLeft");
+    if (!isSplit(await layoutNow())) {
+      await run("workbench.action.focusFirstEditorGroup");
+      await run("workbench.action.newGroupBelow");
+    }
+  }
+  if (!topTab || !tabGroups.all[0].tabs.includes(topTab)) {
+    await run("workbench.action.focusFirstEditorGroup");
+    await run("workbench.action.browser.open", { url: top, reuseUrlFilter: new URL(top).origin });
+    topTab = tabGroups.all[0].activeTab;
+  }
+  openPanel(vscode, bottom, 2);
+  const home = tabGroups.all.find((g) => before && g.tabs.includes(before));
+  if (home && FOCUS[home.viewColumn - 1]) await run(`workbench.action.focus${FOCUS[home.viewColumn - 1]}EditorGroup`);
+  // Last: a focus change can widen a group that is still small.
+  await run("vscode.setEditorLayout", evenLayout(await layoutNow()));
+}
+
 function registerBrowserLink(vscode) {
   return vscode.window.registerUriHandler({
     async handleUri(uri) {
+      if (uri.path === "/split") {
+        const pages = parseSplitQuery(uri.query);
+        if (pages.error) return void vscode.window.showWarningMessage(`Split link refused: ${pages.error}`);
+        return openSplit(vscode, pages);
+      }
       if (uri.path !== "/browser") {
         vscode.window.showWarningMessage(`Unknown link path: ${uri.path}`);
         return;
@@ -84,4 +154,4 @@ function registerBrowserLink(vscode) {
   });
 }
 
-module.exports = { parseBrowserQuery, registerBrowserLink };
+module.exports = { parseBrowserQuery, parseSplitQuery, evenLayout, registerBrowserLink };

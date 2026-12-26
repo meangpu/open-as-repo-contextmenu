@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { parseBrowserQuery, registerBrowserLink } = require("../browserLink");
+const { parseBrowserQuery, parseSplitQuery, evenLayout, registerBrowserLink } = require("../browserLink");
 
 // A stand-in for the editor: records what the link opened.
 function editor() {
@@ -41,6 +41,23 @@ test("#panel opens one tab with no address bar and shows it again; other pages u
   assert.deepEqual(seen.browser, ["http://127.0.0.1:5173/#/app"]);
   await open("https://example.com/#panel");
   assert.equal(seen.panels.length, 2, "not local: refused");
+});
+
+const splitQuery = (pages) => `pages=${Buffer.from(JSON.stringify(pages)).toString("base64url")}`;
+
+test("a split link takes two local pages, addresses unchanged, and refuses anything else", () => {
+  const pages = { top: "http://127.0.0.1:5190/?a=1&b=%20", bottom: "http://127.0.0.1:9300/#panel" };
+  assert.deepEqual(parseSplitQuery(splitQuery(pages)), pages);
+  assert.ok(parseSplitQuery(splitQuery({ ...pages, top: "https://example.com/" })).error);
+  assert.ok(parseSplitQuery(splitQuery({ top: pages.top })).error);
+  assert.ok(parseSplitQuery("pages=nonsense").error);
+});
+
+test("the left column gets half the width in equal rows, the rest keeps its proportions", () => {
+  const got = evenLayout({ orientation: 0, groups: [{ size: 200, groups: [{ size: 700 }, { size: 100 }] }, { size: 600 }, { size: 200 }] });
+  assert.deepEqual(got.groups, [{ size: 500, groups: [{ size: 400 }, { size: 400 }] }, { size: 375 }, { size: 125 }]);
+  const rows = evenLayout({ orientation: 1, groups: [{ size: 700 }, { size: 100 }] });
+  assert.deepEqual(rows.groups, [{ size: 400 }, { size: 400 }]);
 });
 
 test("local pages open", () => {
