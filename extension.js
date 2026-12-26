@@ -1,6 +1,7 @@
 const vscode = require("vscode");
 const path = require("path");
 const { execFile, spawn } = require("child_process");
+const { registerAgentProjects } = require("./agentProjects");
 const { registerBrowserLink } = require("./browserLink");
 
 // The built-in Git extension's API, or undefined if it is missing.
@@ -530,6 +531,7 @@ function activate(context) {
     log,
     switchImOnEditorReturn(log),
     registerBrowserLink(vscode),
+    registerAgentProjects(vscode),
     vscode.commands.registerCommand("openAsGitRepo.run", async (arg) => {
       try {
         await openAsGitRepo(arg);

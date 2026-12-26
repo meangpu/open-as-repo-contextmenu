@@ -46,7 +46,7 @@ test("#panel opens one tab with no address bar and shows it again; other pages u
 const splitQuery = (pages) => `pages=${Buffer.from(JSON.stringify(pages)).toString("base64url")}`;
 
 test("a split link takes two local pages, addresses unchanged, and refuses anything else", () => {
-  const pages = { top: "http://127.0.0.1:5190/?a=1&b=%20", bottom: "http://127.0.0.1:9300/#panel" };
+  const pages = { top: "http://127.0.0.1:5190/?a=1&b=%20", bottom: "http://127.0.0.1:9300/#panel", name: "persona" };
   assert.deepEqual(parseSplitQuery(splitQuery(pages)), pages);
   assert.ok(parseSplitQuery(splitQuery({ ...pages, top: "https://example.com/" })).error);
   assert.ok(parseSplitQuery(splitQuery({ top: pages.top })).error);

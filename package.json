@@ -15,7 +15,8 @@
   "main": "./extension.js",
   "activationEvents": [
     "onStartupFinished",
-    "onUri"
+    "onUri",
+    "onCommand:openAsGitRepo.pickAgentProject"
   ],
   "enabledApiProposals": [
     "contribSourceControlHistoryItemMenu"

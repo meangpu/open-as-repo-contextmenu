@@ -51,12 +51,12 @@ function panelHtml(url) {
 
 const panels = new Map(); // page address -> its open tab, so a second link shows that tab instead of adding one
 
-function openPanel(vscode, url, viewColumn = vscode.ViewColumn.One) {
+function openPanel(vscode, url, viewColumn = vscode.ViewColumn.One, name = "") {
   const open = panels.get(url);
   if (open) return open.reveal(undefined, true);
   // Alone it goes to the first group, where the browser tab goes too; the chat keeps the focus.
   const column = { viewColumn, preserveFocus: true };
-  const panel = vscode.window.createWebviewPanel("openAsGitRepo.page", "agent view", column, {
+  const panel = vscode.window.createWebviewPanel("openAsGitRepo.page", name ? `agent view: ${name}` : "agent view", column, {
     enableScripts: true,
     retainContextWhenHidden: true,
   });
@@ -65,7 +65,8 @@ function openPanel(vscode, url, viewColumn = vscode.ViewColumn.One) {
   panel.webview.html = panelHtml(url);
 }
 
-// "/split?pages=<base64url of {"top","bottom"}>": two local pages in one fixed place, whatever was open before.
+// "/split?pages=<base64url of {"top","bottom","name"}>": two local pages in one fixed place, whatever was open before.
+// `name` (a project's) goes in the lower tab's title, so two projects can be told apart.
 function parseSplitQuery(query) {
   let pages;
   try {
@@ -74,7 +75,8 @@ function parseSplitQuery(query) {
     return { error: "not a pair of pages" };
   }
   const [top, bottom] = [pages?.top, pages?.bottom].map((url) => parseBrowserQuery(`url=${url}`));
-  return top.error || bottom.error ? { error: top.error || bottom.error } : { top: top.url, bottom: bottom.url };
+  if (top.error || bottom.error) return { error: top.error || bottom.error };
+  return { top: top.url, bottom: bottom.url, name: String(pages.name ?? "").slice(0, 40) };
 }
 
 const leaves = (groups) => groups.flatMap((g) => (g.groups?.length ? leaves(g.groups) : [{}]));
@@ -96,10 +98,23 @@ function evenLayout({ orientation, groups }) {
 }
 
 const FOCUS = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth"];
-let topTab = null; // the owner's page opened by the last split, so running it again does not reload it
+const topTabs = new Map(); // a site's origin -> the owner's tab a split opened for it, so running it again does not reload it
+
+// The site's own tab in the first group: shown again when it is still there, else opened.
+async function showTop(vscode, top) {
+  const run = (id, ...args) => vscode.commands.executeCommand(id, ...args);
+  const { origin } = new URL(top);
+  const tabs = () => vscode.window.tabGroups.all[0].tabs;
+  await run("workbench.action.focusFirstEditorGroup");
+  const at = tabs().indexOf(topTabs.get(origin));
+  if (at >= 0) return run("workbench.action.openEditorAtIndex", at);
+  await run("workbench.action.browser.open", { url: top, reuseUrlFilter: origin });
+  topTabs.set(origin, vscode.window.tabGroups.all[0].activeTab);
+}
 
 // Left column: the owner's own page on top, the shared one below. The chat's column and its focus stay as they were.
-async function openSplit(vscode, { top, bottom }) {
+// Several projects share the two groups, a tab each in both; the last one opened is on screen.
+async function openSplit(vscode, { top, bottom, name }) {
   const { tabGroups } = vscode.window;
   const run = (id, ...args) => vscode.commands.executeCommand(id, ...args);
   const layoutNow = () => run("vscode.getEditorLayout");
@@ -118,14 +133,14 @@ async function openSplit(vscode, { top, bottom }) {
       await run("workbench.action.newGroupBelow");
     }
   }
-  if (!topTab || !tabGroups.all[0].tabs.includes(topTab)) {
-    await run("workbench.action.focusFirstEditorGroup");
-    await run("workbench.action.browser.open", { url: top, reuseUrlFilter: new URL(top).origin });
-    topTab = tabGroups.all[0].activeTab;
-  }
-  openPanel(vscode, bottom, 2);
+  await showTop(vscode, top);
+  openPanel(vscode, bottom, 2, name);
   const home = tabGroups.all.find((g) => before && g.tabs.includes(before));
-  if (home && FOCUS[home.viewColumn - 1]) await run(`workbench.action.focus${FOCUS[home.viewColumn - 1]}EditorGroup`);
+  // VS Code's browser tab takes the focus a moment after it opens, with no option against it: watch for that, give it back.
+  for (let i = 0; home && FOCUS[home.viewColumn - 1] && i < 10; i++) {
+    if (tabGroups.activeTabGroup.viewColumn !== home.viewColumn) await run(`workbench.action.focus${FOCUS[home.viewColumn - 1]}EditorGroup`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
   // Last: a focus change can widen a group that is still small.
   await run("vscode.setEditorLayout", evenLayout(await layoutNow()));
 }

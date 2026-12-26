@@ -44,9 +44,14 @@ code --open-url "vscode://meangpu.open-as-git-repo/browser?url=http://127.0.0.1:
 End the address with `#panel` for a plain tab with no address bar, so the page
 gets that space; the same link again shows that tab instead of adding one.
 
-`/split?pages=<base64url of {"top","bottom"}>` puts two local pages in one fixed
-place: the left column, half the width, in two equal rows. Run it again to put
-the split back; open pages are not reloaded and the chat keeps its column.
+`/split?pages=<base64url of {"top","bottom","name"}>` puts two local pages in one
+fixed place: the left column, half the width, in two equal rows. Run it again to
+put the split back; open pages are not reloaded and the chat keeps its column. A
+second project gets its own tab in both rows, titled with its `name`.
+
+Command `openAsGitRepo.pickAgentProject` (`agentProjects.js`) is the picker of
+the user task "View: agent view": it shows what `projects.ts --json` of the
+me-agent-view skill finds (meAIPipelines) and hands the task the pick.
 
 Any website can fire a `vscode://` link, so only `http(s)` pages on
 `127.0.0.1`, `localhost` or `[::1]` open; anything else shows a warning
