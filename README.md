@@ -41,6 +41,13 @@ agent's browser:
 code --open-url "vscode://meangpu.open-as-git-repo/browser?url=http://127.0.0.1:9300/"
 ```
 
+End the address with `#panel` for a plain tab with no address bar, so the page
+gets that space; the same link again shows that tab instead of adding one.
+
+`/split?pages=<base64url of {"top","bottom"}>` puts two local pages in one fixed
+place: the left column, half the width, in two equal rows. Run it again to put
+the split back; open pages are not reloaded and the chat keeps its column.
+
 Any website can fire a `vscode://` link, so only `http(s)` pages on
 `127.0.0.1`, `localhost` or `[::1]` open; anything else shows a warning
 (`browserLink.js`, checked by `npm test`).
