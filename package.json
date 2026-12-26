@@ -24,7 +24,7 @@
   "scripts": {
     "test": "node --test test/",
     "release": "node -e \"require('fs').readdirSync('.').filter(f => f.endsWith('.vsix')).forEach(f => require('fs').unlinkSync(f))\" && npx --yes @vscode/vsce@4 package patch && npm run install-local",
-    "install-local": "node -e \"require('child_process').execSync('code --install-extension open-as-git-repo-' + require('./package.json').version + '.vsix --force', { stdio: 'inherit' })\""
+    "install-local": "node install-local.js"
   },
   "contributes": {
     "configuration": {
